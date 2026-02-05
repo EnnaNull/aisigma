@@ -1,0 +1,61 @@
+import face_recognition
+import cv2
+import numpy as np
+
+# Load known faces once at start
+k_face_encoding = face_recognition.face_encodings(face_recognition.load_image_file("k.jpg"))[0]
+r_face_encoding = face_recognition.face_encodings(face_recognition.load_image_file("r.jpg"))[0]
+o_face_encoding = face_recognition.face_encodings(face_recognition.load_image_file("o.jpg"))[0]
+known_face_encodings = [k_face_encoding, r_face_encoding, o_face_encoding]
+known_face_names = ["k", "r", "o"]
+
+webcam = cv2.VideoCapture(1)
+
+# Variables for the lag fix
+face_locations = []
+face_names = []
+process_this_frame = True
+
+while True:
+    ret, frame = webcam.read()
+    if not ret: break
+
+    # 1. Skip frames: only process every other frame to save CPU
+    if process_this_frame:
+        # Resize frame to 1/4 size for faster processing
+        small_frame = cv2.resize(frame, (0, 0), fx=0.25, fy=0.25)
+        rgb_small_frame = np.ascontiguousarray(small_frame[:, :, ::-1])
+
+        # Find all the faces and encodings in the current frame of video
+        face_locations = face_recognition.face_locations(rgb_small_frame)
+        face_encodings = face_recognition.face_encodings(rgb_small_frame, face_locations)
+
+        face_names = []
+        for face_encoding in face_encodings:
+            matches = face_recognition.compare_faces(known_face_encodings, face_encoding)
+            name = "Unknown"
+            
+            face_distances = face_recognition.face_distance(known_face_encodings, face_encoding)
+            best_match_index = np.argmin(face_distances)
+            if matches[best_match_index]:
+                name = known_face_names[best_match_index]
+            face_names.append(name)
+
+    # Toggle the frame skipping
+    process_this_frame = not process_this_frame
+
+    # 2. Display the results (always uses the last found locations)
+    for (top, right, bottom, left), name in zip(face_locations, face_names):
+        # Scale back up by 4
+        top, right, bottom, left = top * 4, right * 4, bottom * 4, left * 4
+
+        cv2.rectangle(frame, (left, top), (right, bottom), (0, 255, 0), 2)
+        cv2.rectangle(frame, (left, bottom - 35), (right, bottom), (0, 255, 0), cv2.FILLED)
+        cv2.putText(frame, name, (left + 6, bottom - 6), cv2.FONT_HERSHEY_DUPLEX, 0.8, (255, 255, 255), 1)
+
+    cv2.imshow('Sizma', frame)
+    if cv2.waitKey(1) & 0xFF == ord('q'):
+        break
+
+webcam.release()
+cv2.destroyAllWindows()
